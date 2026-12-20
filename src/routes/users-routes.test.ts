@@ -3,6 +3,7 @@ import { Elysia } from "elysia";
 import { session, users } from "../db/schema";
 
 let mockFoundUsers: Array<{ id: number; password?: string }> = [];
+let mockCurrentUsers: Array<{ id: number; name: string; email: string; createdAt: Date }> = [];
 let insertedUsers: Array<{ name: string; email: string; password: string }> = [];
 let insertedSessions: Array<{ token: string; userId: number }> = [];
 
@@ -12,6 +13,11 @@ mock.module("../db", () => ({
       from: () => ({
         where: () => ({
           limit: async () => mockFoundUsers,
+        }),
+        innerJoin: () => ({
+          where: () => ({
+            limit: async () => mockCurrentUsers,
+          }),
         }),
       }),
     }),
@@ -201,5 +207,108 @@ describe("POST /api/users/login", () => {
 
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "Input tidak valid" });
+  });
+});
+
+describe("GET /api/users/current", () => {
+  beforeEach(() => {
+    mockCurrentUsers = [];
+  });
+
+  it("berhasil mengambil data user dengan Authorization: Bearer <token>", async () => {
+    const createdAt = new Date("2026-12-20T12:00:00.000Z");
+    mockCurrentUsers = [
+      {
+        id: 1,
+        name: "Velo",
+        email: "velo@email.com",
+        createdAt,
+      },
+    ];
+
+    const response = await testApp.handle(
+      new Request("http://localhost/api/users/current", {
+        method: "GET",
+        headers: {
+          Authorization: "Bearer 550e8400-e29b-41d4-a716-446655440000",
+        },
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: Record<string, unknown> };
+    expect(body).toEqual({
+      data: {
+        id: 1,
+        name: "Velo",
+        email: "velo@email.com",
+        created_at: createdAt.toISOString(),
+      },
+    });
+    expect(body.data.password).toBeUndefined();
+  });
+
+  it("tetap menerima prefix bearer huruf kecil", async () => {
+    const createdAt = new Date("2026-12-20T12:00:00.000Z");
+    mockCurrentUsers = [
+      {
+        id: 1,
+        name: "Velo",
+        email: "velo@email.com",
+        createdAt,
+      },
+    ];
+
+    const response = await testApp.handle(
+      new Request("http://localhost/api/users/current", {
+        method: "GET",
+        headers: {
+          authorization: "bearer 550e8400-e29b-41d4-a716-446655440000",
+        },
+      }),
+    );
+
+    expect(response.status).toBe(200);
+  });
+
+  it("mengembalikan 401 jika tanpa header Authorization", async () => {
+    const response = await testApp.handle(
+      new Request("http://localhost/api/users/current", {
+        method: "GET",
+      }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized" });
+  });
+
+  it("mengembalikan 401 jika format header Authorization salah", async () => {
+    const response = await testApp.handle(
+      new Request("http://localhost/api/users/current", {
+        method: "GET",
+        headers: {
+          Authorization: "Basic abc123",
+        },
+      }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized" });
+  });
+
+  it("mengembalikan 401 jika token tidak ditemukan di tabel session", async () => {
+    mockCurrentUsers = [];
+
+    const response = await testApp.handle(
+      new Request("http://localhost/api/users/current", {
+        method: "GET",
+        headers: {
+          Authorization: "Bearer token-tidak-valid",
+        },
+      }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized" });
   });
 });

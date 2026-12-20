@@ -116,3 +116,52 @@ export async function loginUser(input: LoginUserInput): Promise<string> {
 
   return token;
 }
+
+export class UnauthorizedError extends Error {
+  constructor(message = "Unauthorized") {
+    super(message);
+    this.name = "UnauthorizedError";
+  }
+}
+
+export interface CurrentUser {
+  id: number;
+  name: string;
+  email: string;
+  created_at: Date;
+}
+
+/**
+ * Mengambil data user yang sedang login berdasarkan session token.
+ */
+export async function getCurrentUser(token: string): Promise<CurrentUser> {
+  const normalizedToken = token.trim();
+
+  if (!normalizedToken) {
+    throw new UnauthorizedError();
+  }
+
+  const found = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      createdAt: users.createdAt,
+    })
+    .from(session)
+    .innerJoin(users, eq(session.userId, users.id))
+    .where(eq(session.token, normalizedToken))
+    .limit(1);
+
+  if (found.length === 0) {
+    throw new UnauthorizedError();
+  }
+
+  const user = found[0];
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    created_at: user.createdAt,
+  };
+}
