@@ -8,6 +8,8 @@ let insertedUsers: Array<{ name: string; email: string; password: string }> = []
 let insertedSessions: Array<{ token: string; userId: number }> = [];
 let mockDeleteAffectedRows = 1;
 let deleteCalls = 0;
+let deletedTables: unknown[] = [];
+let deleteWhereCalled = false;
 
 mock.module("../db", () => ({
   db: {
@@ -33,9 +35,11 @@ mock.module("../db", () => ({
         return [{ insertId: 1 }];
       },
     }),
-    delete: () => ({
-      where: async () => {
+    delete: (table: unknown) => ({
+      where: async (condition: unknown) => {
         deleteCalls += 1;
+        deletedTables.push(table);
+        deleteWhereCalled = Boolean(condition);
         return [{ affectedRows: mockDeleteAffectedRows }];
       },
     }),
@@ -325,6 +329,8 @@ describe("DELETE /api/users/logout", () => {
   beforeEach(() => {
     mockDeleteAffectedRows = 1;
     deleteCalls = 0;
+    deletedTables = [];
+    deleteWhereCalled = false;
   });
 
   it("berhasil logout dengan Authorization: Bearer <token>", async () => {
@@ -340,6 +346,8 @@ describe("DELETE /api/users/logout", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ data: "OK" });
     expect(deleteCalls).toBe(1);
+    expect(deletedTables).toEqual([session]);
+    expect(deleteWhereCalled).toBe(true);
   });
 
   it("tetap menerima prefix bearer huruf kecil", async () => {
@@ -375,6 +383,36 @@ describe("DELETE /api/users/logout", () => {
         method: "DELETE",
         headers: {
           Authorization: "Basic abc123",
+        },
+      }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized" });
+    expect(deleteCalls).toBe(0);
+  });
+
+  it("mengembalikan 401 jika token setelah Bearer hanya berisi spasi", async () => {
+    const response = await testApp.handle(
+      new Request("http://localhost/api/users/logout", {
+        method: "DELETE",
+        headers: {
+          Authorization: "Bearer   ",
+        },
+      }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized" });
+    expect(deleteCalls).toBe(0);
+  });
+
+  it("mengembalikan 401 jika token mengandung spasi internal", async () => {
+    const response = await testApp.handle(
+      new Request("http://localhost/api/users/logout", {
+        method: "DELETE",
+        headers: {
+          Authorization: "Bearer abc def",
         },
       }),
     );

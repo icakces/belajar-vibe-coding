@@ -13,11 +13,32 @@ function extractBearerToken(authorizationHeader?: string): string | null {
   if (!authorizationHeader) {
     return null;
   }
-  const match = authorizationHeader.trim().match(/^Bearer\s+(.+)$/i);
-  if (!match || !match[1]?.trim()) {
-    return null;
+  const match = authorizationHeader.trim().match(/^Bearer\s+(\S+)$/i);
+  return match?.[1] ?? null;
+}
+
+async function withBearerAuth<T>(
+  authorizationHeader: string | undefined,
+  set: { status?: number | string },
+  action: (token: string) => Promise<{ status: number; body: T }>,
+): Promise<{ error: string } | T> {
+  const token = extractBearerToken(authorizationHeader);
+  if (!token) {
+    set.status = 401;
+    return { error: "Unauthorized" };
   }
-  return match[1].trim();
+
+  try {
+    const result = await action(token);
+    set.status = result.status;
+    return result.body;
+  } catch (error) {
+    if (error instanceof UnauthorizedError) {
+      set.status = 401;
+      return { error: error.message };
+    }
+    throw error;
+  }
 }
 
 export const usersRoutes = new Elysia({ prefix: "/api/users" })
@@ -66,41 +87,15 @@ export const usersRoutes = new Elysia({ prefix: "/api/users" })
       }),
     },
   )
-  .get("/current", async ({ headers, set }) => {
-    const token = extractBearerToken(headers.authorization);
-    if (!token) {
-      set.status = 401;
-      return { error: "Unauthorized" };
-    }
-
-    try {
+  .get("/current", ({ headers, set }) =>
+    withBearerAuth(headers.authorization, set, async (token) => {
       const user = await getCurrentUser(token);
-      set.status = 200;
-      return { data: user };
-    } catch (error) {
-      if (error instanceof UnauthorizedError) {
-        set.status = 401;
-        return { error: error.message };
-      }
-      throw error;
-    }
-  })
-  .delete("/logout", async ({ headers, set }) => {
-    const token = extractBearerToken(headers.authorization);
-    if (!token) {
-      set.status = 401;
-      return { error: "Unauthorized" };
-    }
-
-    try {
+      return { status: 200, body: { data: user } };
+    }),
+  )
+  .delete("/logout", ({ headers, set }) =>
+    withBearerAuth(headers.authorization, set, async (token) => {
       await logoutUser(token);
-      set.status = 200;
-      return { data: "OK" };
-    } catch (error) {
-      if (error instanceof UnauthorizedError) {
-        set.status = 401;
-        return { error: error.message };
-      }
-      throw error;
-    }
-  });
+      return { status: 200, body: { data: "OK" } };
+    }),
+  );
