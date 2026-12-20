@@ -4,6 +4,7 @@ import {
   getCurrentUser,
   InvalidCredentialsError,
   loginUser,
+  logoutUser,
   registerUser,
   UnauthorizedError,
 } from "../services/users-services";
@@ -76,6 +77,25 @@ export const usersRoutes = new Elysia({ prefix: "/api/users" })
       const user = await getCurrentUser(token);
       set.status = 200;
       return { data: user };
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        set.status = 401;
+        return { error: error.message };
+      }
+      throw error;
+    }
+  })
+  .delete("/logout", async ({ headers, set }) => {
+    const token = extractBearerToken(headers.authorization);
+    if (!token) {
+      set.status = 401;
+      return { error: "Unauthorized" };
+    }
+
+    try {
+      await logoutUser(token);
+      set.status = 200;
+      return { data: "OK" };
     } catch (error) {
       if (error instanceof UnauthorizedError) {
         set.status = 401;
